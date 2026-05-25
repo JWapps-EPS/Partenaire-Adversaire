@@ -351,7 +351,33 @@ input[type=color]{width:40px;height:32px;border:1px solid var(--border);border-r
   </div>
 </div>
 
-<!-- KEYPAD OVERLAY -->
+<!-- STUDENT SCORE OVERLAY -->
+<div id="student-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1000;align-items:center;justify-content:center;padding:1rem;">
+  <div id="student-panel" style="background:var(--bg2);border:1px solid var(--border2);border-radius:20px;padding:1.5rem;width:100%;max-width:420px;box-shadow:var(--shadow);">
+    <!-- Header élève -->
+    <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1.25rem;">
+      <div style="flex:1;">
+        <div id="student-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text2);">Tes scores — Séance <span id="student-sess"></span></div>
+        <div id="student-name" style="font-size:1.4rem;font-weight:800;color:var(--text);"></div>
+      </div>
+      <button onclick="closeStudentOverlay()" style="background:var(--bg3);border:1px solid var(--border);border-radius:50%;width:40px;height:40px;color:var(--text2);font-size:1.1rem;cursor:pointer;flex-shrink:0;">✕</button>
+    </div>
+
+    <!-- 4 cases de score -->
+    <div id="student-cases" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:0.6rem;margin-bottom:1.25rem;"></div>
+
+    <!-- Clavier (caché par défaut, apparaît au tap sur une case) -->
+    <div id="student-kbd" style="display:none;">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem;">
+        <button class="kbtn" onclick="skbdKey('7')">7</button><button class="kbtn" onclick="skbdKey('8')">8</button><button class="kbtn" onclick="skbdKey('9')">9</button>
+        <button class="kbtn" onclick="skbdKey('4')">4</button><button class="kbtn" onclick="skbdKey('5')">5</button><button class="kbtn" onclick="skbdKey('6')">6</button>
+        <button class="kbtn" onclick="skbdKey('1')">1</button><button class="kbtn" onclick="skbdKey('2')">2</button><button class="kbtn" onclick="skbdKey('3')">3</button>
+        <button class="kbtn" onclick="skbdKey('.')">.</button><button class="kbtn" onclick="skbdKey('0')">0</button><button class="kbtn kbtn-del" onclick="skbdDel()">⌫</button>
+      </div>
+      <button class="kbtn kbtn-ok" onclick="skbdConfirm()" style="margin-top:0.5rem;width:100%;">Valider ✓</button>
+    </div>
+  </div>
+</div>
 <div id="keypad-overlay" onclick="closeKeypad(event)" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:1000;align-items:flex-end;justify-content:center;">
   <div id="keypad-panel" style="background:var(--bg2);border:1px solid var(--border2);border-radius:20px 20px 0 0;padding:1.25rem 1.25rem 2rem;width:100%;max-width:420px;box-shadow:var(--shadow);">
     <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1rem;">
@@ -1006,65 +1032,164 @@ function renderSousGroupeTotaux(eleves) {
   '</div>';
 }
 
-// Open a student's score sheet from classement (student self-entry)
+// ============================================================
+// STUDENT SCORE OVERLAY
+// ============================================================
+var skbdState = { eleveId: null, pouleIdx: null, value: '' };
+
 function ouvrirScoresEleve(eleveId) {
-  var e = DATA.eleves.find(function(el){return el.id===eleveId;});
+  var e = DATA.eleves.find(function(el){ return el.id === eleveId; });
   if (!e) return;
   migrateScores(e);
   var sess = DATA.currentSession;
-  var sk = 's'+sess;
-  var isAbs = e.absents.includes(sess);
-  if (isAbs) { toast(e.nom+' est marqué absent','⚠️'); return; }
+  if (e.absents.includes(sess)) { toast(e.nom + ' est marqué absent ⚠️'); return; }
 
-  // Build poule selector inside the keypad panel
-  var panel = document.getElementById('keypad-poules-panel');
-  panel.style.display = 'block';
+  skbdState = { eleveId: eleveId, pouleIdx: null, value: '' };
 
-  var pouleBtns = [0,1,2,3].map(function(pi){
-    var color = DATA.pouleColors[pi];
-    var pName = DATA.pouleNames[pi];
-    var stored = e.scores[sk]['vs'+pi];
-    var val = (stored!==null&&stored!==undefined)?stored:null;
-    var hasVal = val!==null;
-    return '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;">'+
-      '<div style="font-size:0.65rem;font-weight:700;color:'+color+';text-transform:uppercase;letter-spacing:0.3px;white-space:nowrap;">'+pName+'</div>'+
-      '<div class="score-trigger '+(hasVal?'has-value':'empty')+' kpsel" '+
-      'data-eid="'+e.id+'" data-pi="'+pi+'" data-nom="'+encodeURIComponent(e.nom)+'" data-pname="'+encodeURIComponent(pName)+'" '+
-      'style="width:64px;font-size:1rem;border:2px solid '+(hasVal?color:'var(--border)')+';color:'+(hasVal?color:'var(--text3)')+';" '+
-      'onclick="switchKbdTarget(this)">'+
-      (val!==null?val:'—')+'</div></div>';
-  }).join('');
+  // Fill header
+  document.getElementById('student-name').textContent = e.nom;
+  document.getElementById('student-sess').textContent = sess;
 
-  panel.innerHTML = '<div style="font-size:0.8rem;color:var(--text2);margin-bottom:0.5rem;font-weight:600;">Score contre chaque poule :</div>'+
-    '<div style="display:flex;gap:0.5rem;justify-content:space-between;margin-bottom:0.75rem;">'+pouleBtns+'</div>';
+  // Hide keyboard initially
+  document.getElementById('student-kbd').style.display = 'none';
 
-  // Auto-select first null poule or first
-  var firstNull = null;
-  [0,1,2,3].forEach(function(pi){
-    if (firstNull===null && (e.scores[sk]['vs'+pi]===null||e.scores[sk]['vs'+pi]===undefined)) firstNull=pi;
+  // Render the 4 score cases
+  renderStudentCases(eleveId);
+
+  // Show overlay with slide-up animation
+  var ov = document.getElementById('student-overlay');
+  ov.style.display = 'flex';
+  var panel = document.getElementById('student-panel');
+  panel.style.opacity = '0';
+  panel.style.transform = 'scale(0.95)';
+  panel.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+  requestAnimationFrame(function(){
+    panel.style.opacity = '1';
+    panel.style.transform = 'scale(1)';
   });
-  var startPi = firstNull!==null?firstNull:0;
-  openKeypad(eleveId, startPi, e.nom, DATA.pouleNames[startPi]);
-  // Highlight the active button
-  setTimeout(function(){
-    var btns = document.querySelectorAll('.kpsel');
-    btns.forEach(function(b){ b.style.border = '2px solid var(--border)'; });
-    if (btns[startPi]) btns[startPi].style.border = '2px solid var(--accent2)';
-  }, 50);
 }
 
-function switchKbdTarget(el) {
-  var eid=parseInt(el.getAttribute('data-eid'));
-  var pi=parseInt(el.getAttribute('data-pi'));
-  var nom=decodeURIComponent(el.getAttribute('data-nom'));
-  var pname=decodeURIComponent(el.getAttribute('data-pname'));
-  // Update highlight
-  document.querySelectorAll('.kpsel').forEach(function(b){
-    b.style.border='2px solid var(--border)';
+function renderStudentCases(eleveId) {
+  var e = DATA.eleves.find(function(el){ return el.id === eleveId; });
+  if (!e) return;
+  var sk = 's' + DATA.currentSession;
+  var container = document.getElementById('student-cases');
+
+  container.innerHTML = [0,1,2,3].map(function(pi) {
+    var color = DATA.pouleColors[pi];
+    var pName = DATA.pouleNames[pi];
+    var stored = e.scores[sk]['vs' + pi];
+    var val = (stored !== null && stored !== undefined) ? stored : null;
+    var hasVal = val !== null;
+    var isActive = skbdState.pouleIdx === pi;
+
+    return '<div onclick="ouvrirKbdPourPoule(' + eleveId + ',' + pi + ')" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;">' +
+      // Nom de la poule
+      '<div style="font-size:0.65rem;font-weight:700;color:' + color + ';text-transform:uppercase;letter-spacing:0.4px;white-space:nowrap;text-align:center;">' + pName + '</div>' +
+      // Case score — grande, bien visible
+      '<div style="' +
+        'width:100%;min-height:64px;' +
+        'display:flex;align-items:center;justify-content:center;' +
+        'font-family:\'JetBrains Mono\',monospace;font-weight:700;font-size:1.4rem;' +
+        'border-radius:10px;' +
+        'border:2.5px solid ' + (isActive ? color : (hasVal ? color + '88' : 'var(--border)')) + ';' +
+        'background:' + (isActive ? color + '22' : (hasVal ? color + '11' : 'var(--bg3)')) + ';' +
+        'color:' + (hasVal ? color : 'var(--text3)') + ';' +
+        'transition:all 0.15s;' +
+      '">' +
+        (val !== null ? val : '—') +
+      '</div>' +
+      '</div>';
+  }).join('');
+}
+
+function skbdUpdateDisplay() {
+  // Score displayed live in the case via refreshActiveCase() — no separate display needed
+}
+
+function ouvrirKbdPourPoule(eleveId, pi) {
+  var e = DATA.eleves.find(function(el){ return el.id === eleveId; });
+  if (!e) return;
+  var sk = 's' + DATA.currentSession;
+  var stored = e.scores[sk]['vs' + pi];
+
+  skbdState.eleveId = eleveId;
+  skbdState.pouleIdx = pi;
+  skbdState.value = (stored !== null && stored !== undefined) ? String(stored) : '';
+
+  // Re-render cases to highlight active one
+  renderStudentCases(eleveId);
+
+  // Show keyboard with animation
+  var kbd = document.getElementById('student-kbd');
+  kbd.style.display = 'block';
+  kbd.style.opacity = '0';
+  kbd.style.transform = 'translateY(10px)';
+  kbd.style.transition = 'opacity 0.18s ease, transform 0.18s ease';
+  requestAnimationFrame(function(){
+    kbd.style.opacity = '1';
+    kbd.style.transform = 'translateY(0)';
   });
+}
+
+function skbdKey(k) {
+  if (k === '.' && skbdState.value.includes('.')) return;
+  if (skbdState.value.length >= 6) return;
+  skbdState.value += k;
+  skbdUpdateDisplay();
+  refreshActiveCase();
+}
+
+function skbdDel() {
+  skbdState.value = skbdState.value.slice(0, -1);
+  skbdUpdateDisplay();
+  refreshActiveCase();
+}
+
+function skbdUpdateDisplay() {
+  var disp = document.getElementById('student-kbd-display');
+  if (disp) disp.textContent = skbdState.value === '' ? '—' : skbdState.value;
+}
+
+// Met à jour visuellement la case active en temps réel pendant la frappe
+function refreshActiveCase() {
+  if (skbdState.pouleIdx === null) return;
+  var pi = skbdState.pouleIdx;
   var color = DATA.pouleColors[pi];
-  el.style.border = '2px solid '+color;
-  openKeypad(eid, pi, nom, pname);
+  var val = skbdState.value;
+  var cases = document.querySelectorAll('#student-cases > div');
+  if (!cases[pi]) return;
+  var scoreDiv = cases[pi].querySelector('div:nth-child(2)');
+  if (!scoreDiv) return;
+  scoreDiv.textContent = val === '' ? '—' : val;
+  scoreDiv.style.color = val !== '' ? color : 'var(--text3)';
+  scoreDiv.style.border = '2.5px solid ' + color;
+  scoreDiv.style.background = color + '22';
+}
+
+function skbdConfirm() {
+  var eid = skbdState.eleveId, pi = skbdState.pouleIdx, val = skbdState.value;
+  if (eid === null || pi === null) return;
+  var e = DATA.eleves.find(function(el){ return el.id === eid; });
+  if (!e) return;
+  migrateScores(e);
+  e.scores['s' + DATA.currentSession]['vs' + pi] = val === '' ? null : parseFloat(val);
+  save();
+
+  // Reset kbd state for this poule, keep overlay open
+  skbdState.pouleIdx = null;
+  skbdState.value = '';
+  document.getElementById('student-kbd').style.display = 'none';
+
+  // Refresh cases with updated score
+  renderStudentCases(eid);
+  renderClassement();
+}
+
+function closeStudentOverlay() {
+  document.getElementById('student-overlay').style.display = 'none';
+  skbdState = { eleveId: null, pouleIdx: null, value: '' };
+  renderClassement();
 }
 
 // ============================================================
@@ -1207,40 +1332,30 @@ function kbdConfirm(){
   migrateScores(e);
   e.scores['s'+DATA.currentSession]['vs'+pi] = val===''?null:parseFloat(val);
   save();
-  // Update the poule panel button display if open
-  var btn = document.querySelector('.kpsel[data-eid="'+eid+'"][data-pi="'+pi+'"]');
-  if (btn) {
-    var color = DATA.pouleColors[pi];
-    var v = val===''?'—':parseFloat(val);
-    btn.textContent = v;
-    btn.className = 'score-trigger '+(val!==''?'has-value':'empty')+' kpsel';
-    btn.style.border = '2px solid '+(val!==''?color:'var(--border)');
-    btn.style.color = val!==''?color:'var(--text3)';
-  }
-  // Student mode (poules panel visible) — close immediately
-  var panel = document.getElementById('keypad-poules-panel');
-  if (panel.style.display!=='none') {
-    document.getElementById('keypad-overlay').style.display='none';
-    panel.style.display='none';
-    panel.innerHTML='';
-    kbdState={eleveId:null,pouleIdx:null,value:''};
-    renderClassement();
-    toast('Score enregistré ✅');
-    return;
-  }
-  // Prof mode — close and refresh
   document.getElementById('keypad-overlay').style.display='none';
   kbdState={eleveId:null,pouleIdx:null,value:''};
   renderResultsPage();
 }
 
 document.addEventListener('keydown',function(e){
+  // Student overlay keyboard
+  if(document.getElementById('student-overlay').style.display==='flex'){
+    if(document.getElementById('student-kbd').style.display!=='none'){
+      if(e.key>='0'&&e.key<='9') skbdKey(e.key);
+      else if(e.key==='.'||e.key===',') skbdKey('.');
+      else if(e.key==='Backspace') skbdDel();
+      else if(e.key==='Enter') skbdConfirm();
+    }
+    if(e.key==='Escape') closeStudentOverlay();
+    return;
+  }
+  // Prof keypad keyboard
   if(document.getElementById('keypad-overlay').style.display==='none')return;
   if(e.key>='0'&&e.key<='9') kbdKey(e.key);
   else if(e.key==='.'||e.key===',') kbdKey('.');
   else if(e.key==='Backspace') kbdDel();
   else if(e.key==='Enter') kbdConfirm();
-  else if(e.key==='Escape'){document.getElementById('keypad-overlay').style.display='none'; document.getElementById('keypad-poules-panel').style.display='none';}
+  else if(e.key==='Escape') document.getElementById('keypad-overlay').style.display='none';
 });
 
 // ============================================================
